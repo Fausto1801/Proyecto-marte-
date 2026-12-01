@@ -93,10 +93,9 @@ def aceleracion_teorica(t):
 
 
 def altitud_teorica(t):
-    """h(t) = ∫_0^t v dτ = (2500/0.05)·[ln(1+e^{0.05(t-60)}) - ln(1+e^{-3})] - 118·t   [m]
-    (np.logaddexp(0, x) = ln(1 + e^x) evaluado de forma numéricamente estable)"""
-    return (2500.0 / 0.05) * (np.logaddexp(0.0, 0.05 * (t - 60.0))
-                              - np.logaddexp(0.0, -3.0)) - 118.0 * t
+    """h(t) = ∫_0^t v dτ = (2500/0.05)·[ln(1+e^{0.05(t-60)}) - ln(1+e^{-3})] - 118·t   [m]"""
+    return (2500.0 / 0.05) * (np.log(1.0 + np.exp(0.05 * (t - 60.0)))
+                              - np.log(1.0 + np.exp(-3.0))) - 118.0 * t
 
 
 # =============================================================================
@@ -203,9 +202,10 @@ def resolver_apartado_3(t, v):
     h_exacta = altitud_teorica(t)
     # Validación física: h(120 s) ≈ 135.8 km. Un lanzador pesado supera la
     # línea de Kármán (100 km) hacia los 2 min de vuelo -> orden de magnitud
-    # coherente. Nota: el error al final es ~0 porque v'(0) = v'(120) (la
-    # logística es simétrica respecto a t = 60 s) y los términos de error de
-    # Euler-Maclaurin se cancelan; en instantes intermedios el error sí aparece.
+    # coherente. Nota: el error al final es ~0 porque el error del trapecio
+    # depende de la pendiente de v en los extremos y v'(0) = v'(120) (la
+    # logística es simétrica respecto a t = 60 s), así que se cancela; en
+    # instantes intermedios el error sí aparece.
     return {
         "h_perfil": h_perfil, "h_exacta": h_exacta,
         "h_final": {"np.trapezoid": h_final_numpy,
@@ -482,8 +482,8 @@ def informe_apartado_6(r):
 def informe_extra(r):
     _cabecera("EXTRA - PRESIÓN DINÁMICA MÁXIMA (Max Q)")
     print(f"  Max Q = {r['q_max']:.2f} kPa en t = {r['t_max_q']:.0f} s (h = {r['h_max_q']:.2f} km)")
-    print(f"  -> Interpretación: es el instante de máximo esfuerzo aerodinámico sobre el "
-          f"fuselaje; los lanzadores reducen empuje alrededor de este punto.")
+    print("  -> Interpretación: es el instante de máximo esfuerzo aerodinámico sobre el "
+          "fuselaje; los lanzadores reducen empuje alrededor de este punto.")
 
 
 def imprimir_informe(res):

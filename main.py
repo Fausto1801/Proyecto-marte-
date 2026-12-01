@@ -35,8 +35,6 @@ def construir_interfaz(res):
     """Crea la ventana única con: menú RadioButtons, zona de gráficos, panel de
     resultados numéricos (ax.text) y Slider de v_target (solo Apartado 6)."""
     fig = plt.figure(figsize=(15, 8.5))
-    if fig.canvas.manager is not None:
-        fig.canvas.manager.set_window_title("Dashboard de telemetría - Ares-I")
     fig.suptitle("Ares-I · Análisis telemétrico y aerodinámico del lanzamiento de una sonda a Marte",
                  fontsize=13, fontweight="bold")
 

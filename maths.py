@@ -44,18 +44,16 @@
        my_newton ................. Newton-Raphson
        my_biseccion .............. Bisección
 
- Criterio de diseño: todas las operaciones sobre arrays están vectorizadas con
- numpy. Los únicos bucles que quedan son los INTRÍNSECOS a cada algoritmo
- (avance de pivote en Gauss/LU, iteraciones de Jacobi/Gauss-Seidel/Newton/
- Bisección, grado del polinomio en Horner), que no se pueden vectorizar.
+ Criterio de diseño: las operaciones sobre los datos están vectorizadas con
+ numpy (no hay bucles que recorran los datos). Los únicos bucles que quedan
+ son los propios de cada algoritmo, porque cada paso necesita el anterior:
+ columnas y filas de la matriz en Gauss/LU, iteraciones de Jacobi,
+ Gauss-Seidel, Newton y bisección, y los nodos de la tabla en Lagrange y Horner.
 
 =============================================================================
 """
 
 import numpy as np
-
-# np.trapz pasó a llamarse np.trapezoid en numpy 2.0 -> compatibilidad con ambas
-_np_trapezoid = getattr(np, "trapezoid", None) or getattr(np, "trapz")
 
 
 # =============================================================================
@@ -64,7 +62,7 @@ _np_trapezoid = getattr(np, "trapezoid", None) or getattr(np, "trapz")
 
 # ----------------------------------- numpy -----------------------------------
 def np_sistema_lineal(A, b):
-    """Resuelve A·x = b con el módulo de álgebra lineal de numpy (LU de LAPACK)."""
+    """Resuelve A·x = b con el módulo de álgebra lineal de numpy (np.linalg)."""
     return np.linalg.solve(A, b)
 
 
@@ -111,8 +109,8 @@ def my_gauss(A_in, b_in):
     """
     Eliminación de Gauss con pivoteo parcial escalado + sustitución regresiva.
 
-    La actualización de todas las filas por debajo del pivote se hace de una
-    vez con un producto exterior (vectorizado), sin bucle interno de filas.
+    Para cada columna k se resta a cada fila de debajo un múltiplo de la fila
+    pivote (multiplicador = A[i,k] / A[k,k]) para dejar ceros bajo la diagonal.
     """
     A = np.array(A_in, dtype=float)
     b = np.array(b_in, dtype=float)
@@ -120,9 +118,10 @@ def my_gauss(A_in, b_in):
 
     for k in range(N - 1):
         my_pivoting(A, b, k)
-        factores = A[k + 1:, k] / A[k, k]                     # multiplicadores
-        A[k + 1:, k:] -= np.outer(factores, A[k, k:])         # anula columna k
-        b[k + 1:] -= factores * b[k]
+        for i in range(k + 1, N):                     # filas por debajo del pivote
+            factor = A[i, k] / A[k, k]                # multiplicador
+            A[i, k:] = A[i, k:] - factor * A[k, k:]   # deja un 0 en la columna k
+            b[i] = b[i] - factor * b[k]
 
     if A[-1, -1] == 0.0:
         raise ValueError("La matriz es singular.")
@@ -153,8 +152,9 @@ def my_lu(A_in):
             U[[k, l], :] = U[[l, k], :]
             P[[k, l], :] = P[[l, k], :]
             L[[k, l], :k] = L[[l, k], :k]                     # multiplicadores ya calculados
-        L[k + 1:, k] = U[k + 1:, k] / U[k, k]
-        U[k + 1:, k:] -= np.outer(L[k + 1:, k], U[k, k:])
+        for i in range(k + 1, N):
+            L[i, k] = U[i, k] / U[k, k]               # multiplicador guardado en L
+            U[i, k:] = U[i, k:] - L[i, k] * U[k, k:]
     return P, L, U
 
 
@@ -270,8 +270,11 @@ def my_r2(y, y_ajuste):
 
 # ----------------------------------- numpy -----------------------------------
 def np_trapecio(y, x):
-    """Regla del trapecio compuesta de numpy (np.trapezoid / np.trapz)."""
-    return _np_trapezoid(y, x)
+    """Regla del trapecio compuesta de numpy. En numpy 2 se llama np.trapezoid;
+    en versiones anteriores se llamaba np.trapz."""
+    if hasattr(np, "trapezoid"):
+        return np.trapezoid(y, x)
+    return np.trapz(y, x)
 
 
 # ------------------------------------ my_ ------------------------------------
@@ -374,29 +377,26 @@ def my_polyval(coefs_crecientes, x):
 
 def my_lagrange(x_eval, x_nodos, y_nodos):
     """
-    Polinomio interpolador de LAGRANGE, totalmente vectorizado:
-        p(x) = Σ_j y_j · L_j(x),   L_j(x) = Π_{m≠j} (x - x_m) / (x_j - x_m)
+    Polinomio interpolador de LAGRANGE (fórmula de los apuntes):
+        p(x) = Σ_j y_j · L_j(x),   L_j(x) = Π_{i≠j} (x - x_i) / (x_j - x_i)
 
-    Se construye un array 3D (puntos × j × m) y se multiplica a lo largo de m,
-    sustituyendo el término m = j por 1. Sin bucles.
+    Cada L_j vale 1 en su nodo x_j y 0 en los demás nodos.
+    Los bucles recorren los nodos de la tabla (7), no los datos: cada L_j se
+    calcula a la vez para todos los puntos x_eval (vectorizado).
     """
     x_nodos = np.asarray(x_nodos, dtype=float)
     y_nodos = np.asarray(y_nodos, dtype=float)
-    x_eval = np.atleast_1d(np.asarray(x_eval, dtype=float))
+    x_eval = np.asarray(x_eval, dtype=float)
     n = len(x_nodos)
-    diagonal = np.eye(n, dtype=bool)
 
-    # Denominadores: Π_{m≠j} (x_j - x_m)
-    dif_nodos = x_nodos[:, None] - x_nodos[None, :]
-    denominador = np.prod(np.where(diagonal, 1.0, dif_nodos), axis=1)
-
-    # Numeradores: Π_{m≠j} (x - x_m)  para todos los x a la vez
-    dif_eval = x_eval[:, None, None] - x_nodos[None, None, :]       # (Ne, 1, n)
-    dif_eval = np.broadcast_to(dif_eval, (len(x_eval), n, n))
-    numerador = np.prod(np.where(diagonal[None, :, :], 1.0, dif_eval), axis=2)
-
-    bases_L = numerador / denominador                                # (Ne, n)
-    return bases_L @ y_nodos
+    p = np.zeros_like(x_eval)
+    for j in range(n):
+        L_j = np.ones_like(x_eval)
+        for i in range(n):
+            if i != j:
+                L_j = L_j * (x_eval - x_nodos[i]) / (x_nodos[j] - x_nodos[i])
+        p = p + y_nodos[j] * L_j
+    return p
 
 
 # =============================================================================
