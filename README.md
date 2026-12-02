@@ -18,10 +18,10 @@ python validacion.py    # validación de nuestros métodos
 
 | Fichero | Qué hace |
 |---|---|
-| `main.py` | Crea el dashboard: menú, gráficas, Slider y panel de resultados |
+| `main.py` | Programa principal: calcula los apartados, imprime el informe y abre el dashboard |
 | `physics.py` | Datos del enunciado y resolución de los apartados |
 | `maths.py` | Métodos numéricos: versión numpy (`np_`) y versión propia (`my_`) |
-| `gui.py` | Gráficas de cada apartado |
+| `gui.py` | Interfaz gráfica: ventana con menú, Slider y panel de resultados, y las gráficas de cada apartado |
 | `validacion.py` | Comprueba nuestros métodos con casos de prueba y con numpy |
 
 ## Apartados
