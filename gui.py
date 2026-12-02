@@ -1,18 +1,7 @@
 """
-=============================================================================
- gui.py
- GRAPHICAL USER INTERFACE: gráficas y colores de cada apartado
- Proyecto Ares-I · Grado en Ingeniería Aeroespacial · Programación
-=============================================================================
- Este módulo solo DIBUJA. Recibe los resultados ya calculados en physics.py
- y los representa con matplotlib. La ventana y los widgets (RadioButtons,
- Slider) se montan en main.py.
-
-   1. Colores y nombres del menú
-   2. Estilo común de las gráficas (título, unidades, rejilla, leyenda)
-   3. Una función vista_apartado_X por apartado: dibuja en los ejes y devuelve
-      el texto con los resultados numéricos y su interpretación física
-=============================================================================
+gui.py
+Gráficas de cada apartado: cada vista_apartado_X dibuja sus gráficas y
+devuelve el texto del panel de resultados.
 """
 
 import numpy as np
@@ -22,9 +11,9 @@ from physics import (G0, TOLERANCIA, t_vuelo, v_vuelo, V_sensor, P_sensor,
 
 
 # =============================================================================
-# 1. COLORES Y MENÚ
+# COLORES Y MENÚ
 # =============================================================================
-# Colores fijos por método (mismo color = mismo método en todas las vistas)
+# Mismo color = mismo método en todas las vistas
 COLOR = {"numpy": "#222222", "my1": "#1f77b4", "my2": "#d62728", "my3": "#2ca02c",
          "my4": "#ff7f0e", "exacta": "#9e9e9e", "datos": "#d62728", "extra": "darkviolet",
          "panel": "#f8f9fa", "borde": "#adb5bd", "slider": "#e9ecef"}
@@ -38,29 +27,28 @@ OPCIONES = (
     "6. Ecuación no lineal",
     "Extra: Max Q",
 )
-INDICE_APARTADO_6 = 5   # posición del Apartado 6 en el menú (el que lleva Slider)
+INDICE_APARTADO_6 = 5   # posición del apartado 6 en el menú (el que lleva Slider)
 
-# Zona de gráficos (en coordenadas de figura): [izq, abajo, ancho, alto]
+# Zona de gráficos: [izq, abajo, ancho, alto]
 ZONA_GRAFICOS = [0.29, 0.33, 0.68, 0.58]
 SEPARACION = 0.07
 
 
 # =============================================================================
-# 2. ESTILO COMÚN
+# ESTILO COMÚN
 # =============================================================================
 def _estilo(ax, titulo, xlabel, ylabel, leyenda=True):
-    """Formato científico común: título, etiquetas con unidades, rejilla y leyenda."""
-    ax.set_title(titulo, fontsize=11, fontweight="bold")
+    """Título, ejes con unidades, rejilla y leyenda."""
+    ax.set_title(titulo, fontweight="bold")
     ax.set_xlabel(xlabel)
     ax.set_ylabel(ylabel)
     ax.grid(True, linestyle="--", alpha=0.5)
     if leyenda:
-        ax.legend(fontsize=8, loc="best")
+        ax.legend(loc="best")
 
 
 def _colocar_ejes(ax1, ax2, dos_paneles):
-    """Limpia los ejes (ax.clear()) y hace que la vista ocupe toda la zona de
-    gráficos o la divida en dos paneles."""
+    """Limpia los ejes y usa una gráfica o dos."""
     x, y, w, h = ZONA_GRAFICOS
     ax1.clear()
     ax2.clear()
@@ -75,7 +63,7 @@ def _colocar_ejes(ax1, ax2, dos_paneles):
 
 
 # =============================================================================
-# 3. VISTAS POR APARTADO
+# VISTAS POR APARTADO
 # =============================================================================
 def vista_apartado_1(ax1, ax2, r):
     _colocar_ejes(ax1, ax2, dos_paneles=True)
@@ -89,7 +77,7 @@ def vista_apartado_1(ax1, ax2, r):
     ax1.set_xticks(x, ["Tanque 1 ($m_1$)", "Tanque 2 ($m_2$)", "Tanque 3 ($m_3$)"])
     ax1.set_ylim(0, 27)
     _estilo(ax1, "Masa de propelente por tanque", "", "Masa [t]")
-    ax1.legend(fontsize=7.5, loc="upper right", ncol=2)
+    ax1.legend(loc="upper right", ncol=2, fontsize=9.5)
 
     ax2.semilogy(np.arange(1, r["it_jacobi"] + 1), r["hist_jacobi"], "o-", ms=3,
                  color=COLOR["my3"], label=f"my_jacobi ({r['it_jacobi']} it.)")
@@ -171,10 +159,12 @@ def vista_apartado_4(ax1, ax2, r):
     _estilo(ax2, "Densidad a lo largo del vuelo ρ(t)", "Tiempo t [s]", r"Densidad ρ [kg/m$^3$]")
 
     i = r["i60"]
-    filas = "   ".join(f"{k}: {v:.5f}" for k, v in r["rho_t60"].items())
+    rho = r["rho_t60"]
     return (f"APARTADO 4 · Interpolación 1D   ρ en t = 60 s (h = {r['h_km'][i]:.2f} km)  [kg/m³]\n"
-            f"  {filas}\n"
-            f"  np.interp vs my_interp_lineal: dif = {r['dif_lineal']:.0e}  |  Vandermonde vs Lagrange vs polyfit: dif = {r['dif_polinomios']:.0e}\n"
+            f"  Lineal:     np.interp = {rho['np.interp']:.5f}   my_interp_lineal = {rho['my_interp_lineal']:.5f}"
+            f"   (diferencia {r['dif_lineal']:.0e})\n"
+            f"  Polinomio:  np.polyfit = {rho['np.polyfit (Lagrange)']:.5f}   my_vandermonde = {rho['my_vandermonde']:.5f}"
+            f"   my_lagrange = {rho['my_lagrange']:.5f}   (diferencia {r['dif_polinomios']:.0e})\n"
             f"Interpretación: el polinomio de grado 6 cae a {r['min_polinomio']:.4f} kg/m³ cerca de 29 km (oscilación de Runge),\n"
             f"por eso se usa la interpolación lineal. Desde t = {r['t_fuera_tabla']:.1f} s el vehículo supera los 30 km.")
 
@@ -220,7 +210,7 @@ def vista_apartado_6(ax1, ax2, r):
                  label=f"{metodo}: t = {t:.4f} s", zorder=4)
     ax1.axvline(r["t_crit"], color=COLOR["datos"], ls=":", lw=1)
     _estilo(ax1, "Instante crítico: raíz de f(t) = v(t) - v_target", "Tiempo t [s]", "Velocidad v [m/s]")
-    ax1.legend(fontsize=8, loc="upper left")
+    ax1.legend(loc="upper left")
 
     filas = "\n".join(
         f"  {k:<21} t_crit = {t:.10f} s   "
@@ -228,8 +218,8 @@ def vista_apartado_6(ax1, ax2, r):
         f"error = {abs(t - r['t_exacto']):.1e} s"
         for k, t in r["raices"].items())
     return (f"APARTADO 6 · Ecuación no lineal  (exacta: t = {r['t_exacto']:.10f} s, tol = {TOLERANCIA:.0e})\n" + filas +
-            f"\nInterpretación: alcanza {r['v_target']:.0f} m/s a los {r['t_crit']:.2f} s. "
-            "Newton (t0 = 60 s, inflexión) | Bisección en [0, 120] s (cambio de signo garantizado).")
+            f"\nInterpretación: el cohete alcanza {r['v_target']:.0f} m/s a los {r['t_crit']:.2f} s.\n"
+            "Newton parte de t0 = 60 s (inflexión) · Bisección en [0, 120] s (cambio de signo garantizado).")
 
 
 def vista_extra(ax1, ax2, r):
@@ -244,6 +234,6 @@ def vista_extra(ax1, ax2, r):
             "Interpretación: instante de máximo esfuerzo aerodinámico sobre el fuselaje.")
 
 
-# Mismo orden que OPCIONES: VISTAS[i] dibuja la opción i del menú
+# VISTAS[i] dibuja la opción i del menú
 VISTAS = (vista_apartado_1, vista_apartado_2, vista_apartado_3, vista_apartado_4,
           vista_apartado_5, vista_apartado_6, vista_extra)

@@ -1,74 +1,46 @@
 """
-=============================================================================
- physics.py
- FÍSICA DEL PROBLEMA: datos del Ares-I y resolución de los 6 apartados
- Proyecto Ares-I · Grado en Ingeniería Aeroespacial · Programación
-=============================================================================
- Este módulo plantea cada apartado con los datos del enunciado y lo resuelve
- llamando a las funciones de maths.py: primero con numpy (np_) y después con
- las funciones propias (my_). No dibuja nada (eso es gui.py).
-
-   1. Constantes y datos de partida (copiados literalmente del enunciado)
-   2. Modelos analíticos (referencia "exacta" para medir el error)
-   3. Un def por apartado:
-        Apartado 1  Sistema lineal ........ np_sistema_lineal | my_gauss | my_lu | my_jacobi | my_gauss_seidel
-        Apartado 2  Regresión lineal ...... np_regresion_lineal | my_linear_regression
-        Apartado 3  Integración ........... np_trapecio | my_trapecio | my_simpson | my_trapecio_acumulado
-        Apartado 4  Interpolación ......... np_interp_lineal | np_polinomio_interpolante | my_interp_lineal | my_vandermonde | my_lagrange
-        Apartado 5  Derivación ............ np_derivada | my_derivada_centrada / adelantada / retrasada
-        Apartado 6  Ecuación no lineal .... np_raiz_cambio_signo | my_newton | my_biseccion
-        Extra       Presión dinámica máxima (Max Q)
-   4. Informe por consola: cada resultado con unidades SI y su interpretación física
-=============================================================================
+physics.py
+Datos del enunciado y resolución de los apartados 1-6 (y el extra Max Q).
+Cada apartado se resuelve con numpy (np_) y con nuestras funciones (my_) de maths.py.
 """
 
 import numpy as np
 
 from maths import (
-    # Apartado 1 - Sistemas lineales
     np_sistema_lineal, my_gauss, my_lu, my_lu_solve, my_jacobi, my_gauss_seidel,
     my_es_diagonal_dominante,
-    # Apartado 2 - Regresión lineal
     np_regresion_lineal, my_linear_regression, my_r2,
-    # Apartado 3 - Integración
     np_trapecio, my_trapecio, my_trapecio_acumulado, my_simpson,
-    # Apartado 4 - Interpolación
     np_interp_lineal, np_polinomio_interpolante,
     my_interp_lineal, my_vandermonde, my_polyval, my_lagrange,
-    # Apartado 5 - Derivación
     np_derivada, my_derivada_centrada, my_derivada_adelantada, my_derivada_retrasada,
     my_derivada_numerica,
-    # Apartado 6 - Ecuaciones no lineales
     np_raiz_cambio_signo, my_newton, my_biseccion,
 )
 
 
 # =============================================================================
-# 1. CONSTANTES Y DATOS DE PARTIDA
+# DATOS DEL ENUNCIADO
 # =============================================================================
-G0 = 9.80665              # Gravedad estándar [m/s^2]
-TOLERANCIA = 1e-10        # Tolerancia de los métodos iterativos (raíces y Jacobi/G-S)
-V_TARGET_DEFECTO = 340.0  # Velocidad diana por defecto (≈ Mach 1 a nivel del mar) [m/s]
-V_TARGET_MIN, V_TARGET_MAX = 300.0, 1000.0   # Rango del Slider [m/s]
+G0 = 9.80665              # gravedad [m/s^2]
+TOLERANCIA = 1e-10        # tolerancia de los métodos iterativos
+V_TARGET_DEFECTO = 340.0  # velocidad diana por defecto (Mach 1) [m/s]
+V_TARGET_MIN, V_TARGET_MAX = 300.0, 1000.0   # rango del Slider [m/s]
 
-# 1. Calibración del tubo Pitot: Voltaje [V] vs Presión [kPa]
+# Calibración del tubo Pitot: voltaje [V] y presión [kPa]
 V_sensor = np.array([0.5, 1.2, 2.3, 3.1, 4.0, 4.8])
 P_sensor = np.array([10.1, 25.5, 48.0, 65.2, 83.9, 101.3])
 
-# 2. Modelo atmosférico terrestre simplificado: Altitud [m] vs Densidad [kg/m^3]
+# Tabla atmosférica: altitud [m] y densidad [kg/m^3]
 altitudes_tab = np.array([0, 5000, 10000, 15000, 20000, 25000, 30000])
 densidades_tab = np.array([1.225, 0.736, 0.413, 0.194, 0.088, 0.040, 0.018])
 
-# 3. Telemetría de vuelo: tiempo [s] (muestreo a 1 Hz durante 2 min)
+# Telemetría: tiempo [s] (1 dato por segundo durante 2 min) y velocidad [m/s]
 t_vuelo = np.linspace(0, 120, 121)
-
-# Perfil de velocidad simulado [m/s] (modelo logístico)
 v_vuelo = 2500 * (1 / (1 + np.exp(-0.05 * (t_vuelo - 60)))) - 118
 
-# Sistema lineal del balance de masas de propelente:
-#   m1 + m2 + m3 = 50000      (masa total)
-#   m1 + m2 - m3 = 15000      (m1 + m2 supera a m3 en 15000 kg)
-#   m1 - 2 m2    = 0          (m1 es el doble de m2)
+# Balance de masas de propelente:
+#   m1 + m2 + m3 = 50000  |  m1 + m2 - m3 = 15000  |  m1 - 2 m2 = 0
 A_masas = np.array([[1.0,  1.0,  1.0],
                     [1.0,  1.0, -1.0],
                     [1.0, -2.0,  0.0]])
@@ -76,57 +48,36 @@ b_masas = np.array([50000.0, 15000.0, 0.0])
 
 
 # =============================================================================
-# 2. MODELOS FÍSICOS ANALÍTICOS
-#    v(t) es una logística, por lo que su derivada y su integral tienen
-#    expresión cerrada. Se usan SOLO como referencia "exacta" para medir el
-#    error de cada método numérico (criterio de exactitud de la rúbrica).
+# SOLUCIÓN EXACTA (para medir el error de los métodos)
 # =============================================================================
 def velocidad_teorica(t):
-    """v(t) = 2500 / (1 + e^{-0.05 (t-60)}) - 118   [m/s]"""
+    """v(t) [m/s]"""
     return 2500.0 / (1.0 + np.exp(-0.05 * (t - 60.0))) - 118.0
 
 
 def aceleracion_teorica(t):
-    """a(t) = dv/dt = 2500·0.05·e^{-0.05(t-60)} / (1 + e^{-0.05(t-60)})^2   [m/s^2]"""
+    """a(t) = dv/dt [m/s^2]"""
     e = np.exp(-0.05 * (t - 60.0))
     return 2500.0 * 0.05 * e / (1.0 + e) ** 2
 
 
 def altitud_teorica(t):
-    """h(t) = ∫_0^t v dτ = (2500/0.05)·[ln(1+e^{0.05(t-60)}) - ln(1+e^{-3})] - 118·t   [m]"""
+    """h(t) = integral de v(t) entre 0 y t [m]"""
     return (2500.0 / 0.05) * (np.log(1.0 + np.exp(0.05 * (t - 60.0)))
                               - np.log(1.0 + np.exp(-3.0))) - 118.0 * t
 
 
 # =============================================================================
-# 3. APARTADOS (un def por apartado: numpy -> funciones my_)
+# APARTADO 1: SISTEMA LINEAL - masas de propelente
 # =============================================================================
-
-# -----------------------------------------------------------------------------
-# APARTADO 1: SISTEMA LINEAL - Balance de masas de propelente
-# -----------------------------------------------------------------------------
 def resolver_apartado_1(A, b):
-    """Resuelve A·m = b con numpy y con los 4 métodos propios (Gauss, LU,
-    Jacobi y Gauss-Seidel)."""
-    # --- numpy ---------------------------------------------------------------
+    """A·m = b con numpy, Gauss, LU, Jacobi y Gauss-Seidel."""
     m_numpy = np_sistema_lineal(A, b)
-
-    # --- my_gauss (directo) --------------------------------------------------
     m_gauss = my_gauss(A, b)
-
-    # --- my_lu (directo): P·A = L·U ------------------------------------------
     P, L, U = my_lu(A)
     m_lu = my_lu_solve(P, L, U, b)
 
-    # --- my_jacobi y my_gauss_seidel (iterativos) ----------------------------
-    # La matriz original tiene a33 = 0 y NO es diagonal dominante, así que los
-    # métodos iterativos no pueden aplicarse directamente. Se construye un
-    # sistema EQUIVALENTE combinando filas (T·A·m = T·b, con det(T) = 1 ≠ 0,
-    # luego la solución es la misma):
-    #   F1' = F1 + 0.5·F2 + 0.5·F3  -> [2.0,  0.5, 0.5]
-    #   F2' = F3                    -> [1.0, -2.0, 0.0]
-    #   F3' = F1 - 0.5·F2           -> [0.5,  0.5, 1.5]
-    # que SÍ es estrictamente diagonal dominante -> convergencia garantizada.
+    # Jacobi y Gauss-Seidel: sistema equivalente diagonal dominante (misma solución)
     T = np.array([[1.0, 0.5, 0.5],
                   [0.0, 0.0, 1.0],
                   [1.0, -0.5, 0.0]])
@@ -142,10 +93,6 @@ def resolver_apartado_1(A, b):
         "my_gauss_seidel": m_gs,
     }
     residuos = {k: np.linalg.norm(A @ x - b) for k, x in soluciones.items()}
-
-    # Validación física: m = [21666.7, 10833.3, 17500.0] kg. Suman 50000 kg y
-    # m1 + m2 = 32500 kg supera a m3 en 15000 kg -> cumple todas las condiciones.
-    # Órdenes de magnitud de decenas de toneladas: típicos de una primera etapa.
     return {
         "soluciones": soluciones, "residuos": residuos,
         "P": P, "L": L, "U": U, "lu_correcta": np.allclose(P @ A, L @ U),
@@ -158,23 +105,15 @@ def resolver_apartado_1(A, b):
     }
 
 
-# -----------------------------------------------------------------------------
-# APARTADO 2: REGRESIÓN LINEAL - Calibración del sensor de presión dinámica
-# -----------------------------------------------------------------------------
+# =============================================================================
+# APARTADO 2: REGRESIÓN LINEAL - calibración del sensor Pitot
+# =============================================================================
 def resolver_apartado_2(V, P):
-    """Ajusta P(V) = θ1·V + θ0 por mínimos cuadrados con numpy y con my_."""
-    # --- numpy ---------------------------------------------------------------
+    """Recta P(V) = θ1·V + θ0 con numpy y con my_linear_regression."""
     theta1_np, theta0_np = np_regresion_lineal(V, P)
-
-    # --- my_linear_regression (ecuación normal resuelta con my_gauss) --------
     theta1_my, theta0_my = my_linear_regression(V, P)
-
     P_ajuste = theta1_my * V + theta0_my
     r2 = my_r2(P, P_ajuste)
-
-    # Validación física: sensibilidad ≈ 21.1 kPa/V y offset ≈ -0.28 kPa (casi
-    # nulo, como debe ser: a 0 V el transductor no mide presión). Con R² ≈ 0.9999
-    # el sensor es lineal en todo el rango 0-5 V. Fondo de escala ≈ 105 kPa.
     return {
         "theta1_np": theta1_np, "theta0_np": theta0_np,
         "theta1_my": theta1_my, "theta0_my": theta0_my,
@@ -183,29 +122,17 @@ def resolver_apartado_2(V, P):
     }
 
 
-# -----------------------------------------------------------------------------
-# APARTADO 3: INTEGRACIÓN NUMÉRICA - Reconstrucción de la altitud h(t)
-# -----------------------------------------------------------------------------
+# =============================================================================
+# APARTADO 3: INTEGRACIÓN - altitud h(t)
+# =============================================================================
 def resolver_apartado_3(t, v):
-    """h(t_k) = ∫_0^{t_k} v dτ. Valor final con numpy, my_trapecio y my_simpson,
-    y perfil completo h(t) con el trapecio acumulado."""
-    # --- numpy ---------------------------------------------------------------
+    """Altitud final con numpy, trapecio y Simpson; perfil h(t) con el trapecio acumulado."""
     h_final_numpy = np_trapecio(v, t)
-
-    # --- my_trapecio y my_simpson (altitud final a t = 120 s) ----------------
     h_final_trapecio = my_trapecio(v, t)
-    h_final_simpson = my_simpson(v, t)        # 120 subintervalos (par) -> válido
-
-    # --- my_trapecio_acumulado (perfil h(t) completo, se usa en el Apartado 4)
+    h_final_simpson = my_simpson(v, t)
     h_perfil = my_trapecio_acumulado(v, t)
 
     h_exacta = altitud_teorica(t)
-    # Validación física: h(120 s) ≈ 135.8 km. Un lanzador pesado supera la
-    # línea de Kármán (100 km) hacia los 2 min de vuelo -> orden de magnitud
-    # coherente. Nota: el error al final es ~0 porque el error del trapecio
-    # depende de la pendiente de v en los extremos y v'(0) = v'(120) (la
-    # logística es simétrica respecto a t = 60 s), así que se cancela; en
-    # instantes intermedios el error sí aparece.
     return {
         "h_perfil": h_perfil, "h_exacta": h_exacta,
         "h_final": {"np.trapezoid": h_final_numpy,
@@ -216,48 +143,33 @@ def resolver_apartado_3(t, v):
     }
 
 
-# -----------------------------------------------------------------------------
-# APARTADO 4: INTERPOLACIÓN 1D - Densidad atmosférica ρ(t)
-# -----------------------------------------------------------------------------
+# =============================================================================
+# APARTADO 4: INTERPOLACIÓN - densidad del aire ρ(t)
+# =============================================================================
 def resolver_apartado_4(h_vuelo, h_tab, rho_tab, t):
-    """ρ(t) a partir de h(t) del Apartado 3 y de la tabla atmosférica.
-    Se trabaja en km para que la matriz de Vandermonde esté mejor condicionada."""
+    """Densidad a lo largo del vuelo: lineal (numpy y my_) y polinomio (numpy, Vandermonde y Lagrange)."""
     h_km = h_vuelo / 1000.0
     nodos_km = h_tab / 1000.0
     dentro_tabla = h_km <= nodos_km[-1]
 
-    # --- numpy: lineal (np.interp) y polinomio de Lagrange (np.polyfit grado n-1)
     rho_np_lineal = np_interp_lineal(h_km, nodos_km, rho_tab)
     rho_np_lagrange = np.where(dentro_tabla,
                                np_polinomio_interpolante(h_km, nodos_km, rho_tab), np.nan)
-
-    # --- my_interp_lineal (método pedido por el enunciado) -------------------
     rho_my_lineal = my_interp_lineal(h_km, nodos_km, rho_tab)
-
-    # --- my_vandermonde y my_lagrange (polinomio interpolador de grado 6) ----
     coefs_vander = my_vandermonde(nodos_km, rho_tab)
     rho_vander = np.where(dentro_tabla, my_polyval(coefs_vander, h_km), np.nan)
     rho_lagrange = np.where(dentro_tabla, my_lagrange(h_km, nodos_km, rho_tab), np.nan)
 
-    # Curvas densas sobre la tabla (para comparar los interpolantes en altitud)
+    # Curvas sobre la tabla para comparar los dos interpolantes
     h_denso = np.linspace(nodos_km[0], nodos_km[-1], 301)
     curvas_altitud = {
         "lineal": my_interp_lineal(h_denso, nodos_km, rho_tab),
         "polinomio": my_lagrange(h_denso, nodos_km, rho_tab),
     }
 
-    # Instante en que se abandona la tabla (h = 30 km). h(t) es monótona
-    # creciente (v > 0), así que se puede invertir con interpolación lineal.
+    # Instante en que el cohete pasa de 30 km (fin de la tabla)
     t_fuera_tabla = np_interp_lineal(nodos_km[-1], h_km, t)
 
-    # Validación física: ρ cae de 1.225 kg/m³ (nivel del mar) a 0.018 kg/m³ a
-    # 30 km (≈ 1.5 %), coherente con una atmósfera exponencial (H ≈ 6-7 km).
-    # El polinomio de grado 6 baja a ≈ 0.0143 kg/m³ hacia 29 km, POR DEBAJO del
-    # último nodo: es una oscilación de tipo Runge -> se elige la interpolación
-    # LINEAL (la que pide el enunciado) como resultado principal.
-    # Por encima de 30 km la tabla no tiene datos: los métodos lineales
-    # mantienen el último valor y los polinomios no se evalúan (extrapolar un
-    # polinomio de grado 6 daría valores sin sentido físico).
     i60 = int(np.argmin(np.abs(t - 60.0)))
     return {
         "h_km": h_km, "dentro_tabla": dentro_tabla, "t_fuera_tabla": t_fuera_tabla,
@@ -276,23 +188,18 @@ def resolver_apartado_4(h_vuelo, h_tab, rho_tab, t):
     }
 
 
-# -----------------------------------------------------------------------------
-# APARTADO 5: DERIVACIÓN NUMÉRICA - Aceleración estructural a(t)
-# -----------------------------------------------------------------------------
+# =============================================================================
+# APARTADO 5: DERIVACIÓN - aceleración a(t)
+# =============================================================================
 def resolver_apartado_5(t, v):
-    """a(t) = dv/dt con np.gradient y con las fórmulas propias de 3 puntos."""
-    # --- numpy (edge_order=2 -> extremos de 3 puntos, mismo orden que my_) ---
+    """a(t) = dv/dt con np.gradient y con nuestras fórmulas de 3 puntos."""
     a_numpy = np_derivada(v, t, edge_order=2)
+    a_centrada = my_derivada_centrada(v, t)
+    a_adelantada = my_derivada_adelantada(v, t)
+    a_retrasada = my_derivada_retrasada(v, t)
+    a_my = my_derivada_numerica(v, t)
 
-    # --- my_ : centradas, adelantadas y retrasadas de 3 puntos ---------------
-    a_centrada = my_derivada_centrada(v, t)       # nodos interiores
-    a_adelantada = my_derivada_adelantada(v, t)   # todos menos los 2 últimos
-    a_retrasada = my_derivada_retrasada(v, t)     # todos menos los 2 primeros
-    a_my = my_derivada_numerica(v, t)             # combinación: perfil completo
-
-    # --- Esquema literal del enunciado: centradas en el interior y
-    #     adelantada/atrasada de PRIMER orden (2 puntos) en los extremos.
-    #     np.gradient con edge_order=1 hace exactamente esto.
+    # Esquema del enunciado: extremos de 1 paso
     a_numpy_1 = np_derivada(v, t, edge_order=1)
     a_my_1 = my_derivada_numerica(v, t, orden_extremos=1)
 
@@ -307,10 +214,6 @@ def resolver_apartado_5(t, v):
         "my_derivada_numerica": np.max(np.abs(a_my - a_exacta)),
     }
     i_max = int(np.argmax(a_my))
-
-    # Validación física: a_max ≈ 31.2 m/s² ≈ 3.2 g en t = 60 s (punto de
-    # inflexión de la logística). Un lanzador tripulado/carga útil sensible se
-    # limita a ~4-5 g -> la carga de pago está dentro de la envolvente segura.
     return {
         "a": a_my, "a_numpy": a_numpy, "a_centrada": a_centrada,
         "a_adelantada": a_adelantada, "a_retrasada": a_retrasada, "a_exacta": a_exacta,
@@ -321,38 +224,20 @@ def resolver_apartado_5(t, v):
     }
 
 
-# -----------------------------------------------------------------------------
-# APARTADO 6: ECUACIÓN NO LINEAL - Instante crítico t_crit con v(t) = v_target
-# -----------------------------------------------------------------------------
+# =============================================================================
+# APARTADO 6: ECUACIÓN NO LINEAL - instante en que v(t) = v_target
+# =============================================================================
 def resolver_apartado_6(v_target):
-    """Resuelve f(t) = v(t) - v_target = 0 con numpy, my_newton y my_biseccion.
-
-    Justificación de los puntos iniciales:
-      - Bisección en [0, 120] s: f(0) = 0.57 - v_target < 0 y
-        f(120) = 2263 - v_target > 0 para todo v_target del Slider (300-1000 m/s)
-        -> por Bolzano hay raíz, y es única porque v(t) es estrictamente creciente.
-      - Newton con t0 = 60 s: es el punto de inflexión de la logística, donde
-        f'(t) es máxima (31.25 m/s²) -> el primer paso nunca diverge y, al quedar
-        la raíz en la zona convexa (t < 60), las iteraciones se acercan de forma
-        monótona.
-    """
+    """Raíz de f(t) = v(t) - v_target con numpy, Newton (t0 = 60 s) y bisección en [0, 120] s."""
     f = lambda t: velocidad_teorica(t) - v_target
     df = aceleracion_teorica
 
-    # --- numpy: cambio de signo sobre un vector denso + interpolación lineal --
     t_numpy = np_raiz_cambio_signo(f, 0.0, 120.0)
-
-    # --- my_newton -----------------------------------------------------------
     t_newton, it_newton = my_newton(f, x0=60.0, df=df, tol=TOLERANCIA)
-
-    # --- my_biseccion --------------------------------------------------------
     t_biseccion, it_biseccion = my_biseccion(f, 0.0, 120.0, tol=TOLERANCIA)
 
-    # Solución analítica (la logística se puede invertir) -> referencia exacta
+    # Solución exacta: se despeja t de la fórmula de v(t)
     t_exacto = 60.0 - np.log(2500.0 / (v_target + 118.0) - 1.0) / 0.05
-
-    # Validación física: para 340 m/s (Mach 1) t_crit ≈ 30.1 s. Los lanzadores
-    # reales rompen la barrera del sonido entre 30 y 60 s -> resultado coherente.
     return {
         "v_target": v_target, "t_exacto": t_exacto,
         "raices": {"numpy (cambio signo)": t_numpy,
@@ -363,14 +248,11 @@ def resolver_apartado_6(v_target):
     }
 
 
-# -----------------------------------------------------------------------------
-# EXTRA: PRESIÓN DINÁMICA MÁXIMA (Max Q)   q(t) = ½ ρ(t) v(t)²
-# -----------------------------------------------------------------------------
+# =============================================================================
+# EXTRA: PRESIÓN DINÁMICA MÁXIMA (Max Q)   q = ½ ρ v²
+# =============================================================================
 def resolver_extra_max_q(h_km, v, t, h_tab, rho_tab):
-    """Combina los Apartados 3 y 4 para localizar el instante de máxima carga
-    aerodinámica. Para que q(t) tenga sentido también por encima de 30 km, se
-    interpola ln(ρ) linealmente (atmósfera exponencial) y se extrapola con la
-    altura de escala H del último tramo de la tabla."""
+    """Max Q con la densidad interpolada en escala logarítmica (y extrapolada por encima de 30 km)."""
     nodos_km = h_tab / 1000.0
     ln_rho = np.log(rho_tab)
     H = (nodos_km[-1] - nodos_km[-2]) / (ln_rho[-2] - ln_rho[-1])   # altura de escala [km]
@@ -380,13 +262,11 @@ def resolver_extra_max_q(h_km, v, t, h_tab, rho_tab):
     rho_t = np.exp(ln_rho_t)
     q = 0.5 * rho_t * v ** 2 / 1000.0                                # [kPa]
     i = int(np.argmax(q))
-    # Validación física: Max Q ≈ 79 kPa hacia t ≈ 43 s y h ≈ 10 km. Los
-    # lanzadores reales alcanzan Max Q entre 10 y 15 km de altitud -> coherente.
     return {"q": q, "q_max": q[i], "t_max_q": t[i], "h_max_q": h_km[i], "H": H}
 
 
 def calcular_todo():
-    """Ejecuta los apartados en orden. El 4 usa h(t) del 3 (encadenamiento)."""
+    """Resuelve todos los apartados (el 4 usa la altitud del 3)."""
     r1 = resolver_apartado_1(A_masas, b_masas)
     r2 = resolver_apartado_2(V_sensor, P_sensor)
     r3 = resolver_apartado_3(t_vuelo, v_vuelo)
@@ -398,7 +278,7 @@ def calcular_todo():
 
 
 # =============================================================================
-# 4. INFORME POR CONSOLA (resultados con unidades SI + interpretación física)
+# INFORME POR CONSOLA (resultados con unidades e interpretación)
 # =============================================================================
 def _cabecera(texto):
     print("\n" + "=" * 78 + f"\n {texto}\n" + "=" * 78)
