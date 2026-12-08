@@ -24,7 +24,7 @@ from maths import (
 # =============================================================================
 G0 = 9.80665              # gravedad [m/s^2]
 TOLERANCIA = 1e-10        # tolerancia de los métodos iterativos
-V_TARGET_DEFECTO = 340.0  # velocidad diana por defecto (Mach 1) [m/s]
+V_TARGET_DEFECTO = 340.0  # velocidad diana por defecto: Mach 1 a nivel del mar [m/s]
 V_TARGET_MIN, V_TARGET_MAX = 300.0, 1000.0   # rango del Slider [m/s]
 
 # Calibración del tubo Pitot: voltaje [V] y presión [kPa]
@@ -45,6 +45,12 @@ A_masas = np.array([[1.0,  1.0,  1.0],
                     [1.0,  1.0, -1.0],
                     [1.0, -2.0,  0.0]])
 b_masas = np.array([50000.0, 15000.0, 0.0])
+
+# Sistema equivalente para Jacobi y Gauss-Seidel: T combina las filas de A·m = b para que
+# la diagonal sea dominante. La solución no cambia porque det(T) = 1.
+T_EQUIVALENTE = np.array([[1.0, 0.5, 0.5],     # fila 1 nueva = F1 + 0,5·F2 + 0,5·F3
+                          [0.0, 0.0, 1.0],     # fila 2 nueva = F3
+                          [1.0, -0.5, 0.0]])   # fila 3 nueva = F1 - 0,5·F2
 
 
 # =============================================================================
@@ -77,11 +83,8 @@ def resolver_apartado_1(A, b):
     P, L, U = my_lu(A)
     m_lu = my_lu_solve(P, L, U, b)
 
-    # Jacobi y Gauss-Seidel: sistema equivalente diagonal dominante (misma solución)
-    T = np.array([[1.0, 0.5, 0.5],
-                  [0.0, 0.0, 1.0],
-                  [1.0, -0.5, 0.0]])
-    A_dd, b_dd = T @ A, T @ b
+    # Jacobi y Gauss-Seidel, con el sistema equivalente (sí es diagonal dominante)
+    A_dd, b_dd = T_EQUIVALENTE @ A, T_EQUIVALENTE @ b
     m_jacobi, it_jacobi, hist_jacobi = my_jacobi(A_dd, b_dd, tol=TOLERANCIA)
     m_gs, it_gs, hist_gs = my_gauss_seidel(A_dd, b_dd, tol=TOLERANCIA)
 
@@ -93,10 +96,12 @@ def resolver_apartado_1(A, b):
         "my_gauss_seidel": m_gs,
     }
     residuos = {k: np.linalg.norm(A @ x - b) for k, x in soluciones.items()}
+
+    # Orden de magnitud: 21,7 + 10,8 + 17,5 t = 50 t. Decenas de toneladas, lo normal en
+    # una primera etapa, y se cumplen las tres condiciones del enunciado.
     return {
         "soluciones": soluciones, "residuos": residuos,
-        "P": P, "L": L, "U": U, "lu_correcta": np.allclose(P @ A, L @ U),
-        "A_dd": A_dd, "b_dd": b_dd,
+        "lu_correcta": np.allclose(P @ A, L @ U),
         "diag_dominante_original": my_es_diagonal_dominante(A),
         "diag_dominante_equivalente": my_es_diagonal_dominante(A_dd),
         "it_jacobi": it_jacobi, "hist_jacobi": hist_jacobi,
@@ -114,10 +119,13 @@ def resolver_apartado_2(V, P):
     theta1_my, theta0_my = my_linear_regression(V, P)
     P_ajuste = theta1_my * V + theta0_my
     r2 = my_r2(P, P_ajuste)
+
+    # Orden de magnitud: unos 21 kPa por voltio y ordenada casi 0 (sin voltaje no hay
+    # presión). A 5 V mide unos 105 kPa, del orden de la presión atmosférica (101 kPa).
     return {
         "theta1_np": theta1_np, "theta0_np": theta0_np,
         "theta1_my": theta1_my, "theta0_my": theta0_my,
-        "r2": r2, "residuos": P - P_ajuste,
+        "r2": r2,
         "dif_max": max(abs(theta1_np - theta1_my), abs(theta0_np - theta0_my)),
     }
 
@@ -133,6 +141,11 @@ def resolver_apartado_3(t, v):
     h_perfil = my_trapecio_acumulado(v, t)
 
     h_exacta = altitud_teorica(t)
+
+    # Suponemos ascenso vertical (como el enunciado): la altitud es la integral de v.
+    # Orden de magnitud: h(120 s) ≈ 136 km, por encima de la línea de Kármán (100 km).
+    # En t = 120 s el error sale 0 porque v(t) es simétrica respecto a t = 60 s y los errores
+    # de las dos mitades se compensan; en los instantes intermedios sí hay error (máx. 2 m).
     return {
         "h_perfil": h_perfil, "h_exacta": h_exacta,
         "h_final": {"np.trapezoid": h_final_numpy,
@@ -153,7 +166,7 @@ def resolver_apartado_4(h_vuelo, h_tab, rho_tab, t):
     dentro_tabla = h_km <= nodos_km[-1]
 
     rho_np_lineal = np_interp_lineal(h_km, nodos_km, rho_tab)
-    rho_np_lagrange = np.where(dentro_tabla,
+    rho_np_polinomio = np.where(dentro_tabla,
                                np_polinomio_interpolante(h_km, nodos_km, rho_tab), np.nan)
     rho_my_lineal = my_interp_lineal(h_km, nodos_km, rho_tab)
     coefs_vander = my_vandermonde(nodos_km, rho_tab)
@@ -170,20 +183,22 @@ def resolver_apartado_4(h_vuelo, h_tab, rho_tab, t):
     # Instante en que el cohete pasa de 30 km (fin de la tabla)
     t_fuera_tabla = np_interp_lineal(nodos_km[-1], h_km, t)
 
+    # Orden de magnitud: la densidad baja de 1,225 kg/m³ en el suelo a 0,018 kg/m³ a 30 km,
+    # como en la atmósfera real. El polinomio de grado 6 baja de 0,018 cerca de 29 km, algo
+    # imposible (fenómeno de Runge): por eso usamos la interpolación lineal.
     i60 = int(np.argmin(np.abs(t - 60.0)))
     return {
-        "h_km": h_km, "dentro_tabla": dentro_tabla, "t_fuera_tabla": t_fuera_tabla,
-        "rho": rho_my_lineal,
-        "rho_np_lineal": rho_np_lineal, "rho_np_lagrange": rho_np_lagrange,
+        "h_km": h_km, "t_fuera_tabla": t_fuera_tabla,
+        "rho_np_lineal": rho_np_lineal, "rho_np_polinomio": rho_np_polinomio,
         "rho_my_lineal": rho_my_lineal, "rho_vander": rho_vander, "rho_lagrange": rho_lagrange,
         "h_denso": h_denso, "curvas_altitud": curvas_altitud,
         "dif_lineal": np.max(np.abs(rho_np_lineal - rho_my_lineal)),
         "dif_polinomios": max(np.nanmax(np.abs(rho_vander - rho_lagrange)),
-                              np.nanmax(np.abs(rho_np_lagrange - rho_lagrange))),
+                              np.nanmax(np.abs(rho_np_polinomio - rho_lagrange))),
         "min_polinomio": np.min(curvas_altitud["polinomio"]),
         "i60": i60,
         "rho_t60": {"np.interp": rho_np_lineal[i60], "my_interp_lineal": rho_my_lineal[i60],
-                    "np.polyfit (Lagrange)": rho_np_lagrange[i60],
+                    "np.polyfit (grado 6)": rho_np_polinomio[i60],
                     "my_vandermonde": rho_vander[i60], "my_lagrange": rho_lagrange[i60]},
     }
 
@@ -214,6 +229,9 @@ def resolver_apartado_5(t, v):
         "my_derivada_numerica": np.max(np.abs(a_my - a_exacta)),
     }
     i_max = int(np.argmax(a_my))
+
+    # Orden de magnitud: máximo de unos 31 m/s² (3,2 g) a los 60 s. Sumando la gravedad, que
+    # la sonda también nota, son unos 4,2 g: lo habitual en lanzadores (entre 3 y 5 g).
     return {
         "a": a_my, "a_numpy": a_numpy, "a_centrada": a_centrada,
         "a_adelantada": a_adelantada, "a_retrasada": a_retrasada, "a_exacta": a_exacta,
@@ -232,12 +250,22 @@ def resolver_apartado_6(v_target):
     f = lambda t: velocidad_teorica(t) - v_target
     df = aceleracion_teorica
 
+    # Puntos iniciales:
+    #  - Bisección en [0, 120] s: f(0) = 0,57 - v_target < 0 y f(120) = 2263 - v_target > 0
+    #    para cualquier valor del Slider (300-1000 m/s), así que hay raíz (Bolzano), y es
+    #    única porque v(t) siempre crece.
+    #  - Newton desde t0 = 60 s: ahí la pendiente f'(t) es máxima (31,25 m/s²), así que la
+    #    tangente no se dispara lejos de la raíz.
     t_numpy = np_raiz_cambio_signo(f, 0.0, 120.0)
     t_newton, it_newton = my_newton(f, x0=60.0, df=df, tol=TOLERANCIA)
     t_biseccion, it_biseccion = my_biseccion(f, 0.0, 120.0, tol=TOLERANCIA)
 
     # Solución exacta: se despeja t de la fórmula de v(t)
     t_exacto = 60.0 - np.log(2500.0 / (v_target + 118.0) - 1.0) / 0.05
+
+    # Orden de magnitud: 340 m/s a los 30 s, a unos 4 km de altitud. Los lanzadores reales
+    # pasan Mach 1 entre los 30 y los 60 s. (A 4 km el sonido va algo más lento, unos
+    # 324 m/s: por eso el Slider deja cambiar v_target.)
     return {
         "v_target": v_target, "t_exacto": t_exacto,
         "raices": {"numpy (cambio signo)": t_numpy,
@@ -262,6 +290,8 @@ def resolver_extra_max_q(h_km, v, t, h_tab, rho_tab):
     rho_t = np.exp(ln_rho_t)
     q = 0.5 * rho_t * v ** 2 / 1000.0                                # [kPa]
     i = int(np.argmax(q))
+    # Orden de magnitud: Max Q a unos 10 km, como en lanzadores reales (10-15 km). El valor
+    # (79 kPa) es más alto que en ellos (unos 35 kPa) porque este perfil acelera más deprisa.
     return {"q": q, "q_max": q[i], "t_max_q": t[i], "h_max_q": h_km[i], "H": H}
 
 
@@ -297,7 +327,7 @@ def informe_apartado_1(r):
     m = r["masas"]
     print(f"  -> Interpretación: el tanque 1 alberga {m[0]:.0f} kg, el doble que el 2 "
           f"({m[1]:.0f} kg), y m1+m2 = {m[0]+m[1]:.0f} kg supera a m3 = {m[2]:.0f} kg en "
-          f"15000 kg: el centro de masas queda adelantado, lo que da estabilidad en ascenso.")
+          f"15000 kg: se cumplen las tres condiciones del enunciado.")
 
 
 def informe_apartado_2(r):
@@ -330,7 +360,7 @@ def informe_apartado_4(r):
     print(f"  Diferencia entre polinomios (Vandermonde/Lagrange/polyfit): {r['dif_polinomios']:.1e} kg/m³")
     print(f"  Mínimo del polinomio de grado 6 en [0, 30] km: {r['min_polinomio']:.4f} kg/m³ "
           f"(< 0.018 del último nodo -> oscilación de Runge)")
-    print(f"  -> Interpretación: la densidad cae un {100*(1-r['rho'][r['i60']]/1.225):.0f} % "
+    print(f"  -> Interpretación: la densidad cae un {100*(1-r['rho_my_lineal'][r['i60']]/1.225):.0f} % "
           f"en el primer minuto; a partir de t = {r['t_fuera_tabla']:.1f} s el vehículo supera "
           f"los 30 km y abandona el modelo tabulado (atmósfera prácticamente despreciable).")
 
@@ -339,21 +369,25 @@ def informe_apartado_5(r):
     _cabecera("APARTADO 5 - DERIVACIÓN NUMÉRICA: Aceleración estructural")
     for metodo, err in r["errores"].items():
         print(f"  {metodo:<24} error máximo frente a la exacta = {err:.2e} m/s²")
+    print(f"  my_derivada_numerica frente a np.gradient: dif = {r['dif_my_numpy']:.1e} m/s²")
     print(f"  Esquema del enunciado (extremos de 1er orden): my_ vs np.gradient -> dif = {r['dif_1er_orden']:.1e} m/s²")
     print(f"  a(0) = {r['a_inicial']:.3f} m/s² | a(120) = {r['a_final']:.3f} m/s²")
     print(f"  Aceleración máxima: {r['a_max']:.2f} m/s² = {r['a_max']/G0:.2f} g en t = {r['t_a_max']:.0f} s")
-    print(f"  -> Interpretación: el pico de {r['a_max']/G0:.2f} g está por debajo del límite "
-          f"habitual de 4-5 g para cargas útiles sensibles: la sonda no sufre daño estructural.")
+    print(f"  -> Interpretación: el pico de {r['a_max']/G0:.2f} g ({r['a_max']/G0 + 1:.2f} g sumando la gravedad, "
+          f"que la sonda también nota) está dentro de lo habitual en lanzadores (entre 3 y 5 g).")
 
 
 def informe_apartado_6(r):
-    _cabecera("APARTADO 6 - ECUACIÓN NO LINEAL: Instante crítico (Mach target)")
+    _cabecera("APARTADO 6 - ECUACIÓN NO LINEAL: Instante crítico, v(t) = v_target")
     print(f"  v_target = {r['v_target']:.1f} m/s  |  t exacto (analítico) = {r['t_exacto']:.10f} s")
     for metodo, t in r["raices"].items():
         it = r["iteraciones"][metodo]
-        texto_it = f"{it:3d} iteraciones" if it is not None else "vectorizado    "
+        if it is None:
+            texto_it = "vectorizado    "
+        else:
+            texto_it = f"{it:3d} iteraciones"
         print(f"  {metodo:<21} t_crit = {t:.10f} s | {texto_it} | error = {abs(t - r['t_exacto']):.1e} s")
-    print(f"  -> Interpretación: el vehículo rompe la barrera del sonido a los "
+    print(f"  -> Interpretación: el vehículo llega a {r['v_target']:.0f} m/s (Mach 1 a nivel del mar) a los "
           f"{r['t_crit']:.2f} s del despegue; Newton converge cuadráticamente "
           f"({r['iteraciones']['my_newton']} iteraciones) frente a la convergencia lineal "
           f"de la bisección ({r['iteraciones']['my_biseccion']} iteraciones).")

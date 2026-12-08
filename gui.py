@@ -5,7 +5,7 @@ y las gráficas de cada apartado.
 """
 
 import matplotlib.pyplot as plt
-from matplotlib.widgets import RadioButtons, Slider
+from matplotlib.widgets import Button, RadioButtons, Slider
 import numpy as np
 
 from physics import (G0, TOLERANCIA, t_vuelo, v_vuelo, V_sensor, P_sensor,
@@ -78,12 +78,12 @@ def vista_apartado_1(ax1, ax2, r):
     colores = [COLOR["numpy"], COLOR["my1"], COLOR["my2"], COLOR["my3"], COLOR["my4"]]
     x = np.arange(3)
     ancho = 0.16
-    for k, (metodo, color) in enumerate(zip(metodos, colores)):
-        ax1.bar(x + (k - 2) * ancho, r["soluciones"][metodo] / 1000.0, ancho,
-                color=color, label=metodo, edgecolor="white", linewidth=0.5)
+    for k, metodo in enumerate(metodos):
+        ax1.bar(x + (k - 2) * ancho, r["soluciones"][metodo], ancho,
+                color=colores[k], label=metodo, edgecolor="white", linewidth=0.5)
     ax1.set_xticks(x, ["Tanque 1 ($m_1$)", "Tanque 2 ($m_2$)", "Tanque 3 ($m_3$)"])
-    ax1.set_ylim(0, 27)
-    _estilo(ax1, "Masa de propelente por tanque", "", "Masa [t]")
+    ax1.set_ylim(0, 27000)
+    _estilo(ax1, "Masa de propelente por tanque", "", "Masa [kg]", leyenda=False)
     ax1.legend(loc="upper right", ncol=2, fontsize=9.5)
 
     ax2.semilogy(np.arange(1, r["it_jacobi"] + 1), r["hist_jacobi"], "o-", ms=3,
@@ -95,11 +95,13 @@ def vista_apartado_1(ax1, ax2, r):
             r"Residuo relativo $\|b-Am\|/\|b\|$")
 
     m = r["masas"]
-    filas = "\n".join(f"  {k:<16} m1={v[0]:9.2f}  m2={v[1]:9.2f}  m3={v[2]:9.2f} kg   ‖Am-b‖={r['residuos'][k]:.0e}"
-                      for k, v in r["soluciones"].items())
-    return ("APARTADO 1 · Sistema lineal A·m = b (balance de masas)\n" + filas +
-            f"\nInterpretación: m1 = 2·m2 y m1+m2 = {m[0]+m[1]:.0f} kg supera a m3 en 15000 kg -> "
-            "centro de masas adelantado y vuelo estable.\nJacobi/G-S sobre un sistema equivalente "
+    filas = []
+    for metodo, sol in r["soluciones"].items():
+        filas.append(f"  {metodo:<16} m1={sol[0]:9.2f}  m2={sol[1]:9.2f}  m3={sol[2]:9.2f} kg"
+                     f"   ‖Am-b‖={r['residuos'][metodo]:.0e}")
+    return ("APARTADO 1 · Sistema lineal A·m = b (balance de masas)\n" + "\n".join(filas) +
+            f"\nInterpretación: m1 = 2·m2 y m1+m2 = {m[0]+m[1]:.0f} kg supera a m3 en 15000 kg: "
+            "se cumplen las tres condiciones.\nJacobi/G-S sobre un sistema equivalente "
             "diagonal dominante (la matriz original tiene a33 = 0).")
 
 
@@ -138,9 +140,10 @@ def vista_apartado_3(ax1, ax2, r):
     ax2.axhline(100, color=COLOR["datos"], ls=":", lw=1, label="Línea de Kármán (100 km)")
     _estilo(ax2, "Altitud reconstruida h(t)", "Tiempo t [s]", "Altitud h [km]")
 
-    filas = "\n".join(f"  {k:<13} h(120 s) = {v:12.4f} m   error = {abs(v - r['h_final_exacta']):.1e} m"
-                      for k, v in r["h_final"].items())
-    return ("APARTADO 3 · Integración numérica  h(t) = ∫ v(t) dt\n" + filas +
+    filas = []
+    for metodo, h in r["h_final"].items():
+        filas.append(f"  {metodo:<13} h(120 s) = {h:12.4f} m   error = {abs(h - r['h_final_exacta']):.1e} m")
+    return ("APARTADO 3 · Integración numérica  h(t) = ∫ v(t) dt\n" + "\n".join(filas) +
             f"\n  Exacta = {r['h_final_exacta']:.4f} m  |  error máx. del perfil h(t) = {r['error_perfil_max']:.2f} m\n"
             f"Interpretación: a los 120 s el vehículo está a {r['h_final_exacta']/1000:.1f} km, "
             "por encima de la línea de Kármán.")
@@ -158,19 +161,20 @@ def vista_apartado_4(ax1, ax2, r):
 
     ax2.plot(t_vuelo, r["rho_np_lineal"], lw=4, alpha=0.3, color=COLOR["numpy"], label="np.interp")
     ax2.plot(t_vuelo, r["rho_my_lineal"], "-", lw=1.6, color=COLOR["my1"], label="my_interp_lineal")
-    ax2.plot(t_vuelo, r["rho_np_lagrange"], "o", ms=6, mfc="none", color=COLOR["numpy"], label="np.polyfit (Lagrange)")
+    ax2.plot(t_vuelo, r["rho_np_polinomio"], "o", ms=6, mfc="none", color=COLOR["numpy"], label="np.polyfit (grado 6)")
     ax2.plot(t_vuelo, r["rho_vander"], "s", ms=3.5, color=COLOR["my2"], label="my_vandermonde")
     ax2.plot(t_vuelo, r["rho_lagrange"], "x", ms=4, color=COLOR["my3"], label="my_lagrange")
     ax2.axvspan(r["t_fuera_tabla"], t_vuelo[-1], color=COLOR["exacta"], alpha=0.15,
                 label="h > 30 km (fuera de tabla)")
-    _estilo(ax2, "Densidad a lo largo del vuelo ρ(t)", "Tiempo t [s]", r"Densidad ρ [kg/m$^3$]")
+    _estilo(ax2, "Densidad a lo largo del vuelo ρ(t)", "Tiempo t [s]", r"Densidad ρ [kg/m$^3$]", leyenda=False)
+    ax2.legend(loc="best", ncol=2, fontsize=9)
 
     i = r["i60"]
     rho = r["rho_t60"]
     return (f"APARTADO 4 · Interpolación 1D   ρ en t = 60 s (h = {r['h_km'][i]:.2f} km)  [kg/m³]\n"
             f"  Lineal:     np.interp = {rho['np.interp']:.5f}   my_interp_lineal = {rho['my_interp_lineal']:.5f}"
             f"   (diferencia {r['dif_lineal']:.0e})\n"
-            f"  Polinomio:  np.polyfit = {rho['np.polyfit (Lagrange)']:.5f}   my_vandermonde = {rho['my_vandermonde']:.5f}"
+            f"  Polinomio:  np.polyfit = {rho['np.polyfit (grado 6)']:.5f}   my_vandermonde = {rho['my_vandermonde']:.5f}"
             f"   my_lagrange = {rho['my_lagrange']:.5f}   (diferencia {r['dif_polinomios']:.0e})\n"
             f"Interpretación: el polinomio de grado 6 cae a {r['min_polinomio']:.4f} kg/m³ cerca de 29 km (oscilación de Runge),\n"
             f"por eso se usa la interpolación lineal. Desde t = {r['t_fuera_tabla']:.1f} s el vehículo supera los 30 km.")
@@ -190,17 +194,20 @@ def vista_apartado_5(ax1, ax2, r):
                                  ("a_retrasada", "my_retrasada", COLOR["my3"]),
                                  ("a_numpy", "np.gradient", COLOR["numpy"])):
         estilo = ":" if clave == "a_numpy" else "-"
+        # se suma 1e-16 para que no haya ceros (el logaritmo de 0 no existe)
         ax2.semilogy(t_vuelo, np.abs(r[clave] - r["a_exacta"]) + 1e-16, estilo, lw=1.4,
                      color=color, label=nombre)
     _estilo(ax2, "Error absoluto de cada fórmula (3 puntos)", "Tiempo t [s]", r"|error| [m/s$^2$]")
 
-    items = [f"{k}: {v:.1e}" for k, v in r["errores"].items()]
+    items = []
+    for metodo, error in r["errores"].items():
+        items.append(f"{metodo}: {error:.1e}")
     fila_1, fila_2 = "   ".join(items[:3]), "   ".join(items[3:])
     return ("APARTADO 5 · Derivación numérica (fórmulas de 3 puntos, O(h²))   error máximo [m/s²]\n"
             f"  {fila_1}\n  {fila_2}\n"
             f"  a(0) = {r['a_inicial']:.3f} m/s²   a(120) = {r['a_final']:.3f} m/s²   (extremos: adelantada / retrasada de 3 puntos)\n"
-            f"Interpretación: pico de {r['a_max']:.2f} m/s² = {r['a_max']/G0:.2f} g en t = {r['t_a_max']:.0f} s, "
-            "por debajo del límite de 4-5 g de la carga útil.")
+            f"Interpretación: pico de {r['a_max']:.2f} m/s² = {r['a_max']/G0:.2f} g en t = {r['t_a_max']:.0f} s "
+            f"({r['a_max']/G0 + 1:.2f} g sumando la gravedad),\ndentro de lo habitual en lanzadores (entre 3 y 5 g).")
 
 
 def vista_apartado_6(ax1, ax2, r):
@@ -216,15 +223,21 @@ def vista_apartado_6(ax1, ax2, r):
         ax1.plot(t, r["v_target"], mk, color=c, ms=s, mfc="none" if mk == "o" else c,
                  label=f"{metodo}: t = {t:.4f} s", zorder=4)
     ax1.axvline(r["t_crit"], color=COLOR["datos"], ls=":", lw=1)
-    _estilo(ax1, "Instante crítico: raíz de f(t) = v(t) - v_target", "Tiempo t [s]", "Velocidad v [m/s]")
+    _estilo(ax1, r"Instante crítico: raíz de $f(t) = v(t) - v_{target}$", "Tiempo t [s]", "Velocidad v [m/s]",
+            leyenda=False)
     ax1.legend(loc="upper left")
 
-    filas = "\n".join(
-        f"  {k:<21} t_crit = {t:.10f} s   "
-        f"{(str(r['iteraciones'][k]) + ' it.') if r['iteraciones'][k] else 'vectorizado':>11}   "
-        f"error = {abs(t - r['t_exacto']):.1e} s"
-        for k, t in r["raices"].items())
-    return (f"APARTADO 6 · Ecuación no lineal  (exacta: t = {r['t_exacto']:.10f} s, tol = {TOLERANCIA:.0e})\n" + filas +
+    filas = []
+    for metodo, t in r["raices"].items():
+        iteraciones = r["iteraciones"][metodo]
+        if iteraciones is None:
+            texto_it = "vectorizado"
+        else:
+            texto_it = f"{iteraciones} it."
+        filas.append(f"  {metodo:<21} t_crit = {t:.10f} s   {texto_it:>11}   "
+                     f"error = {abs(t - r['t_exacto']):.1e} s")
+    return (f"APARTADO 6 · Ecuación no lineal  (exacta: t = {r['t_exacto']:.10f} s, tol = {TOLERANCIA:.0e})\n"
+            + "\n".join(filas) +
             f"\nInterpretación: el cohete alcanza {r['v_target']:.0f} m/s a los {r['t_crit']:.2f} s.\n"
             "Newton parte de t0 = 60 s (inflexión) · Bisección en [0, 120] s (cambio de signo garantizado).")
 
@@ -250,7 +263,7 @@ VISTAS = (vista_apartado_1, vista_apartado_2, vista_apartado_3, vista_apartado_4
 # VENTANA DEL DASHBOARD
 # =============================================================================
 def construir_interfaz(res):
-    """Crea la ventana con el menú, las gráficas, el panel de texto y el Slider."""
+    """Crea la ventana con el menú, el botón, las gráficas, el panel de texto y el Slider."""
     fig = plt.figure(figsize=(16, 9))
     fig.suptitle("Ares-I · Análisis telemétrico y aerodinámico del lanzamiento de una sonda a Marte",
                  fontsize=16, fontweight="bold")
@@ -278,6 +291,11 @@ def construir_interfaz(res):
     slider = Slider(ax_slider, "$v_{target}$\n[m/s]", V_TARGET_MIN, V_TARGET_MAX,
                     valinit=V_TARGET_DEFECTO, valstep=5.0, color=COLOR["my1"])
 
+    # Botón para pasar al siguiente apartado
+    ax_boton = fig.add_axes([0.04, 0.18, 0.19, 0.06])
+    boton = Button(ax_boton, "Siguiente apartado", color=COLOR["panel"], hovercolor=COLOR["slider"])
+    boton.label.set_fontsize(13)
+
     def dibujar(etiqueta):
         """Se ejecuta al pulsar una opción del menú."""
         indice = OPCIONES.index(etiqueta)
@@ -292,7 +310,13 @@ def construir_interfaz(res):
         if radio.value_selected == OPCIONES[INDICE_APARTADO_6]:
             dibujar(OPCIONES[INDICE_APARTADO_6])
 
+    def siguiente_apartado(_evento):
+        """Se ejecuta al pulsar el botón: marca la siguiente opción del menú."""
+        indice = OPCIONES.index(radio.value_selected)
+        radio.set_active((indice + 1) % len(OPCIONES))
+
     radio.on_clicked(dibujar)
     slider.on_changed(al_mover_slider)
+    boton.on_clicked(siguiente_apartado)
     dibujar(OPCIONES[0])
-    return fig, radio, slider
+    return fig, radio, slider, boton

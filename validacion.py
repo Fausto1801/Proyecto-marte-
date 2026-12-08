@@ -7,11 +7,13 @@ Ejecución: python validacion.py
 import numpy as np
 
 from maths import (my_gauss, my_lu, my_lu_solve, my_jacobi, my_gauss_seidel,
-                   my_linear_regression, my_trapecio, my_trapecio_acumulado, my_simpson,
-                   my_interp_lineal, my_vandermonde, my_polyval, my_lagrange,
-                   my_derivada_centrada, my_derivada_numerica, my_newton, my_biseccion)
-from physics import (A_masas, b_masas, V_sensor, P_sensor, t_vuelo, v_vuelo,
-                     altitudes_tab, densidades_tab, velocidad_teorica, aceleracion_teorica)
+                   my_linear_regression, my_r2, np_trapecio, my_trapecio, my_trapecio_acumulado,
+                   my_simpson, my_interp_lineal, my_vandermonde, my_polyval, my_lagrange,
+                   my_derivada_centrada, my_derivada_adelantada, my_derivada_retrasada,
+                   my_derivada_numerica, np_raiz_cambio_signo, my_newton, my_biseccion)
+from physics import (A_masas, b_masas, T_EQUIVALENTE, V_sensor, P_sensor, t_vuelo, v_vuelo,
+                     altitudes_tab, densidades_tab, velocidad_teorica, aceleracion_teorica,
+                     altitud_teorica)
 
 TOL = 1e-8          # error máximo aceptado
 resultados = []     # True/False de cada prueba
@@ -54,12 +56,12 @@ def validar_apartado_1():
     comprobar("my_gauss frente a np.linalg.solve (masas)", my_gauss(A_masas, b_masas), m_numpy, 1e-6)
     P, L, U = my_lu(A_masas)
     comprobar("my_lu frente a np.linalg.solve (masas)", my_lu_solve(P, L, U, b_masas), m_numpy, 1e-6)
-    T = np.array([[1.0, 0.5, 0.5], [0.0, 0.0, 1.0], [1.0, -0.5, 0.0]])   # sistema equivalente
-    # Los iterativos paran en 1e-10 relativo: les pedimos 1 gramo
+    comprobar("my_lu: P·A = L·U (masas)", P @ A_masas, L @ U)
+    # Con el sistema equivalente de physics.py. Paran en 1e-10 relativo: les pedimos 1 gramo
     comprobar("my_jacobi frente a np.linalg.solve (masas)",
-              my_jacobi(T @ A_masas, T @ b_masas)[0], m_numpy, 1e-3)
+              my_jacobi(T_EQUIVALENTE @ A_masas, T_EQUIVALENTE @ b_masas)[0], m_numpy, 1e-3)
     comprobar("my_gauss_seidel frente a np.linalg.solve (masas)",
-              my_gauss_seidel(T @ A_masas, T @ b_masas)[0], m_numpy, 1e-3)
+              my_gauss_seidel(T_EQUIVALENTE @ A_masas, T_EQUIVALENTE @ b_masas)[0], m_numpy, 1e-3)
 
 
 # =============================================================================
@@ -70,6 +72,7 @@ def validar_apartado_2():
     # Caso de prueba: puntos sobre la recta y = 2x + 1
     x = np.array([0.0, 1.0, 2.0, 3.0])
     comprobar("my_linear_regression, recta y = 2x + 1", my_linear_regression(x, 2 * x + 1), [2, 1])
+    comprobar("my_r2 de un ajuste perfecto = 1", my_r2(2 * x + 1, 2 * x + 1), 1)
     # Proyecto: comparación con numpy
     comprobar("my_linear_regression frente a np.polyfit (Pitot)",
               my_linear_regression(V_sensor, P_sensor), np.polyfit(V_sensor, P_sensor, 1))
@@ -86,13 +89,16 @@ def validar_apartado_3():
     x = np.linspace(0, 2, 5)
     comprobar("my_simpson, integral de x^3 en [0, 2] = 4", my_simpson(x ** 3, x), 4)
     # Proyecto: comparación con numpy
-    if hasattr(np, "trapezoid"):
-        h_numpy = np.trapezoid(v_vuelo, t_vuelo)
-    else:
-        h_numpy = np.trapz(v_vuelo, t_vuelo)
+    h_numpy = np_trapecio(v_vuelo, t_vuelo)
     comprobar("my_trapecio frente a np.trapezoid (altitud) [m]", my_trapecio(v_vuelo, t_vuelo), h_numpy, 1e-6)
     comprobar("último valor del acumulado = trapecio total [m]",
               my_trapecio_acumulado(v_vuelo, t_vuelo)[-1], my_trapecio(v_vuelo, t_vuelo), 1e-6)
+    # Frente a la altitud exacta a los 60 s (hay error del método, porque el paso es h = 1 s):
+    # el trapecio se equivoca unos 2 m y Simpson unas diezmilésimas de metro
+    h_60 = altitud_teorica(60.0)
+    comprobar("my_trapecio_acumulado frente a exacta, h(60 s) [m]",
+              my_trapecio_acumulado(v_vuelo, t_vuelo)[60], h_60, 3.0)
+    comprobar("my_simpson frente a la exacta, h(60 s) [m]", my_simpson(v_vuelo[:61], t_vuelo[:61]), h_60, 1e-3)
 
 
 # =============================================================================
@@ -127,6 +133,8 @@ def validar_apartado_5():
     x = np.linspace(0, 2, 11)
     comprobar("my_derivada_centrada, derivada de x^2 (interior)",
               my_derivada_centrada(x ** 2, x)[1:-1], 2 * x[1:-1])
+    comprobar("my_derivada_adelantada, derivada de x^2", my_derivada_adelantada(x ** 2, x)[:-2], 2 * x[:-2])
+    comprobar("my_derivada_retrasada, derivada de x^2", my_derivada_retrasada(x ** 2, x)[2:], 2 * x[2:])
     comprobar("my_derivada_numerica, derivada de x^2 (todos)", my_derivada_numerica(x ** 2, x), 2 * x)
     # Proyecto: comparación con numpy y con la exacta (con la exacta aceptamos 0.01 m/s²)
     comprobar("my_derivada_numerica frente a np.gradient [m/s^2]",
@@ -149,11 +157,14 @@ def validar_apartado_6():
     t_exacto = 60.0 - np.log(2500.0 / (340.0 + 118.0) - 1.0) / 0.05
     comprobar("my_newton, instante de Mach 1 [s]", my_newton(f, 60.0, aceleracion_teorica)[0], t_exacto)
     comprobar("my_biseccion, instante de Mach 1 [s]", my_biseccion(f, 0.0, 120.0)[0], t_exacto)
+    # La versión numpy une dos puntos separados 0,01 s con una recta: aceptamos 1e-6 s
+    comprobar("my_newton frente a np_raiz_cambio_signo [s]",
+              my_newton(f, 60.0, aceleracion_teorica)[0], np_raiz_cambio_signo(f, 0.0, 120.0), 1e-6)
 
 
 def main():
     print("=" * 78)
-    print(" VALIDACIÓN DE LOS MÉTODOS NUMÉRICOS (tolerancia general = 1e-8)")
+    print(f" VALIDACIÓN DE LOS MÉTODOS NUMÉRICOS (tolerancia general = {TOL:.0e})")
     print("=" * 78)
     validar_apartado_1()
     validar_apartado_2()

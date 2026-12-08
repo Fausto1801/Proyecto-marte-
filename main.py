@@ -14,7 +14,8 @@ from gui import construir_interfaz
 def main():
     resultados = calcular_todo()
     imprimir_informe(resultados)
-    fig, radio, slider = construir_interfaz(resultados)
+    # Guardamos los widgets para que el menú, el Slider y el botón sigan respondiendo
+    fig, radio, slider, boton = construir_interfaz(resultados)
     plt.show()
 
 

@@ -248,8 +248,10 @@ def my_interp_lineal(x_eval, x_nodos, y_nodos):
 def my_vandermonde(x_nodos, y_nodos):
     """Coeficientes del polinomio interpolador (matriz de Vandermonde), de menor a mayor grado."""
     x_nodos = np.asarray(x_nodos, dtype=float)
-    potencias = np.arange(len(x_nodos))
-    V = x_nodos[:, np.newaxis] ** potencias
+    n = len(x_nodos)
+    V = np.zeros((n, n))
+    for j in range(n):                 # columna j: los nodos elevados a j
+        V[:, j] = x_nodos ** j
     return my_gauss(V, y_nodos)
 
 
@@ -351,7 +353,8 @@ def my_derivada_funcion(f, x, h=1e-5):
 
 # --- numpy ---
 def np_raiz_cambio_signo(f, a, b, n_puntos=12001):
-    """Raíz de f en [a, b]: primer cambio de signo + recta entre los dos puntos."""
+    """Raíz de f en [a, b] con numpy (no tiene una función de raíces): se evalúa f en
+    n_puntos, se busca el primer cambio de signo y se unen esos dos puntos con una recta."""
     x = np.linspace(a, b, n_puntos)
     fx = f(x)
     cambios = np.nonzero(np.diff(np.sign(fx)))[0]
@@ -387,7 +390,7 @@ def my_biseccion(f, a, b, tol=1e-10, max_iter=200):
         if fc == 0.0 or 0.5 * (b - a) < tol:
             return c, k
         if fa * fc < 0:
-            b, fb = c, fc
+            b = c
         else:
             a, fa = c, fc
     raise RuntimeError(f"Bisección no converge en {max_iter} iteraciones.")
