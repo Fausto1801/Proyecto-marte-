@@ -1,8 +1,8 @@
-# Ares-I · Análisis telemétrico del lanzamiento de una sonda a Marte
+# GRUPO 1: 
+Ares-I · Análisis telemétrico del lanzamiento de una sonda a Marte
 
-Proyecto de Programación:
 
-**Grupo:** Pablo Ruiz, Jon Recio, Beltrán Rodríguez y Fausto Rapisardi.
+**INTEGRANTES:** Pablo Ruiz, Jon Recio, Beltrán Rodríguez y Fausto Rapisardi.
 
 
 
