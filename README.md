@@ -1,10 +1,10 @@
 # Ares-I · Análisis telemétrico del lanzamiento de una sonda a Marte
 
-Proyecto de Programación (Grado en Ingeniería Aeroespacial).
+Proyecto de Programación:
 
 **Grupo:** Pablo Ruiz, Jon Recio, Beltrán Rodríguez y Fausto Rapisardi.
 
-Cada apartado se resuelve con numpy y con nuestras propias funciones (`my_`), y se comparan los resultados.
+
 
 ## Cómo ejecutarlo
 
