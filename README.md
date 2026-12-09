@@ -2,7 +2,7 @@
 Ares-I · Análisis telemétrico del lanzamiento de una sonda a Marte
 
 
-**INTEGRANTES:** Pablo Ruiz, Jon Recio, Beltrán Rodríguez y Fausto Rapisardi.
+**INTEGRANTES:** Pablo Ruiz Sánchez, Jon Recio Ortega, Beltrán Rodríguez Diaz de la Campa y Fausto Rapisardi Ferrara
 
 
 
